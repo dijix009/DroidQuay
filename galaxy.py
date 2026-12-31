@@ -40,11 +40,13 @@ def serve(phone, trial, session, root):
         if result.returncode:
             raise ConnectionError("Mount failed")
         mounted = True
+        print("Capacity", phone.lib.storage_capacity(), phone.lib.storage_free(), flush=True)
         print("Galaxy mounted", flush=True)
         subprocess.run(["open", "-a", "Finder", root], capture_output=True)
         while attached() == session:
             if not os.path.ismount(root):
                 mounted = False
+                print("Ejected", flush=True)
                 return
             time.sleep(2)
         print("Galaxy detached", flush=True)
@@ -64,6 +66,8 @@ def main():
     parser.add_argument("--trial", help="existing DroidQuay-Test folder under Download")
     args = parser.parse_args()
     root = Path.home() / "Library/Application Support/DroidQuay/Galaxy"
+    import signal
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if root.is_symlink() or os.path.ismount(root) or any(root.iterdir()):
         raise SystemExit("Mount point already in use")

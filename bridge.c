@@ -97,3 +97,11 @@ uint32_t upload_new(uint32_t storage, uint32_t parent, const char *name,
     LIBMTP_destroy_file_t(f);
     return id;
 }
+
+uint64_t storage_capacity(void) {
+    return phone && phone->storage ? phone->storage->MaxCapacity : 0;
+}
+
+uint64_t storage_free(void) {
+    return phone && phone->storage ? phone->storage->FreeSpaceInBytes : 0;
+}

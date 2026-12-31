@@ -42,6 +42,8 @@ class Phone:
         lib.disconnect_usb.restype = None
         lib.upload_new.argtypes = [U, U, c.c_char_p, c.c_char_p, L]
         lib.upload_new.restype = U
+        lib.storage_capacity.restype = L
+        lib.storage_free.restype = L
         status = lib.open_mtp()
         if status:
             raise ConnectionError({
