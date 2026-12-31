@@ -112,9 +112,14 @@ and eject controls. Use Quit to stop the watcher before switching builds.
 If .venv/trial/name contains exactly an existing trial folder name, the app
 requests the scoped upload trial. Otherwise it starts read-only.
 
-## FSKit experiment
+## Read-only FSKit development build
 
-With a macOS 26+ SDK and libmtp installed, `bash native/probe.sh` builds
-and exercises FSUnaryFileSystemOperations in a standalone process. No
-extension is registered. The optional --usb check requires the local
-hardware fixture and exclusive access to the phone. See ENGINEERING.md.
+The native volume targets the macOS 27 SDK and Swift 6. Run
+`bash native/test.sh` for offline volume checks. With libmtp and pkg-config
+available, `bash native/probe.sh` links the extension executable and runs
+a standalone resource probe. Neither command installs an extension.
+The optional `--usb` test requires exclusive access and the local Galaxy
+test fixture. Stop the menu app's WebDAV bridge first.
+
+The menu app still uses WebDAV. A native Finder mount requires a signed
+and enabled FSKit extension. See ENGINEERING.md for current limitations.

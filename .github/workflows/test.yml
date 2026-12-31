@@ -14,3 +14,11 @@ jobs:
       - run: sh build.sh
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest -v
+      - name: Test native volume on macOS 27 or later
+        run: |
+          if [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 27 ] && [ "$(xcrun --show-sdk-version | cut -d. -f1)" -ge 27 ]; then
+            bash native/test.sh
+            bash native/probe.sh
+          else
+            echo "FSVolume.Handler needs macOS 27 and its SDK"
+          fi

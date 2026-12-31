@@ -76,6 +76,7 @@ int chunk(uint32_t id, uint64_t offset, uint32_t size, unsigned char *out) {
     return (int)got;
 }
 
+#ifndef DROIDQUAY_READ_ONLY
 #include <string.h>
 
 /* Only called with a freshly resolved, non-root test directory. */
@@ -98,6 +99,7 @@ uint32_t upload_new(uint32_t storage, uint32_t parent, const char *name,
     return id;
 }
 
+#endif
 uint64_t storage_capacity(void) {
     return phone && phone->storage ? phone->storage->MaxCapacity : 0;
 }

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key><string>DroidQuayFS</string>
+    <key>CFBundleIdentifier</key><string>org.droidquay.dev.filesystem</string>
+    <key>CFBundleName</key><string>DroidQuayFS</string>
+    <key>CFBundleDisplayName</key><string>DroidQuay Galaxy</string>
+    <key>CFBundlePackageType</key><string>XPC!</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>0.1</string>
+    <key>LSMinimumSystemVersion</key><string>27.0</string>
+    <key>EXAppExtensionAttributes</key>
+    <dict>
+        <key>EXExtensionPointIdentifier</key><string>com.apple.fskit.fsmodule</string>
+        <key>FSShortName</key><string>droidquay</string>
+        <key>FSSupportsGenericURLResources</key><true/>
+        <key>FSSupportedSchemes</key><array><string>droidquay</string></array>
+        <key>FSSupportsBlockResources</key><false/>
+        <key>FSSupportsPathURLs</key><false/>
+        <key>FSSupportsServerURLs</key><false/>
+        <key>FSActivateOptionSyntax</key><dict><key>shortOptions</key><string>o:</string></dict>
+        <key>FSMediaTypes</key><dict/>
+        <key>FSPersonalities</key>
+        <dict>
+            <key>Galaxy</key>
+            <dict>
+                <key>FSfileObjectsAreCaseSensitive</key><true/>
+                <key>FSName</key><string>Galaxy</string>
+            </dict>
+        </dict>
+    </dict>
+</dict>
+</plist>
