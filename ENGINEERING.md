@@ -1,0 +1,55 @@
+# USB engineering notes and roadmap
+
+## Current decision
+
+Keep read-only loopback WebDAV for the Galaxy trial. macOS already supplies
+the client. This avoids system extensions and permits ranged reads. Costs
+include HTTP copies, Finder metadata traffic and a single worker that can
+block browsing during a transfer. Measure latency and throughput on real USB
+before optimizing. The synthetic mount bypasses MTP and Finder's UI.
+
+* [libmtp](https://github.com/libmtp/libmtp) provides uncached enumeration
+  and partial reads. Verify Samsung partial reads above 4 GiB, empty folders,
+  locked storage and cable loss. Check the phone independently after each test.
+* [File Provider](https://developer.apple.com/documentation/fileprovider)
+  offers Finder integration and managed local copies. Offline changes need a
+  conflict policy for phones that disappear. Evaluate disk use on large media.
+* [FSKit](https://developer.apple.com/documentation/fskit) deserves a separate
+  trial for native filesystem operations. Verify support for a non-block MTP
+  resource, deployment targets, extension approval and cancellation first.
+* [macFUSE](https://github.com/macfuse/macfuse/wiki/Open-Source-Status)
+  adds installation and redistribution constraints. Some components are closed.
+  Avoid making it mandatory.
+
+## Milestones
+
+1. Validate USB and Finder on S25 Ultra. Handle disconnect by retiring the
+   mount and cache before opening a fresh session. Test repeated connections
+   and invalidate stale file handles. Isolate each device in its own process
+   while the bridge stores one global phone pointer.
+2. Test writes only in disposable storage. Start with exclusive new uploads,
+   progress, cancellation and verification. Design recovery for partial writes
+   before enabling replacement, rename, move or deletion. Keep read-only mode.
+3. Build a SwiftUI menu bar app with storage capacity, status, preferences
+   and optional login. Package the transport and server in a signed DMG.
+   Verify library redistribution, clean Mac launch and Intel compatibility.
+4. After reliable USB, study [KDE Connect](https://invent.kde.org/network/kdeconnect-kde)
+   for paired features and [LocalSend](https://github.com/localsend/localsend)
+   for nearby sharing. Make pairing and clipboard, notification, camera,
+   media and messaging permissions opt-in. Keep mirroring separate.
+   [OpenMTP](https://github.com/ganeshrvel/openmtp) and
+   [Android File Transfer for Linux](https://github.com/whoozle/android-file-transfer-linux)
+   are comparison clients for USB behavior. No code imported from these projects.
+
+## Development dependency inventory
+
+The local arm64 trial used dynamically linked libmtp 1.1.23 and libusb 1.0.30
+(both LGPL-2.1-or-later), pkgconf 3.0.11 (ISC, build only), Apple tools
+and Python 3.12 (PSF). Python packages include WsgiDAV (MIT), Cheroot (BSD),
+defusedxml (PSF), json5 (Apache-2.0), Jinja2 and MarkupSafe (BSD),
+PyYAML, jaraco.functools and more-itertools (MIT). Direct pins are in
+requirements.txt. Optional external tools include [scrcpy](https://github.com/Genymobile/scrcpy)
+(Apache-2.0) and adb from Android Platform Tools under its distribution terms.
+No third-party binaries are committed. Before shipping binaries collect exact
+licenses and notices, provide corresponding LGPL source and preserve library
+replacement. Review the final bundle separately.

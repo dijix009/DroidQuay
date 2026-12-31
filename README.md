@@ -2,7 +2,7 @@
 
 Browse an Android phone in macOS Finder over USB. Open folders, preview files
 and drag copies onto your Mac. Early read-only prototype targeting Galaxy S25
-Ultra. Mac and physical phone testing is pending. No phone app, root, cloud
+Ultra. Synthetic macOS mounting passed. Physical phone testing is pending. No phone app, root, cloud
 account or USB debugging required for files.
 
 ## First connection
@@ -57,10 +57,24 @@ read(node, offset, count) following the mock in test_quay.py.
 ## Verification
 
 Run `.venv/bin/python -m unittest` after setup. The loopback test uses
-synthetic data. For a Galaxy hardware check, compare the Camera listing
-with My Files, Quick Look a JPEG, copy a large video, and verify its size
-and playback. Check a Unicode filename and repeat after eject and reconnect.
-Report macOS, One UI and libmtp versions with results. Redact session URLs,
-serial numbers and personal file names.
+synthetic data. On macOS with Python 3.12, run
+`DROIDQUAY_MOUNT=1 .venv/bin/python -m unittest -v` to also mount a temporary
+read-only volume, copy and hash 128 MiB plus 71 bytes, generate a Quick Look
+thumbnail and unmount. Allow room for the copy and macOS caches.
 
-MIT licensed project code. Dependencies retain their respective licenses.
+Run `bash Connect.command --probe` to check storage count without mounting.
+Use `bash Connect.command --wait` to retry initial detection every four seconds.
+Stop with Control-C. This mode does not restore an interrupted session.
+If detection fails, check the cable supports data and approve the Mac accessory
+prompt. If opening fails, quit other MTP clients. For missing storage, unlock
+the phone and approve data access again.
+
+For hardware verification use only a newly created disposable phone folder
+containing synthetic files. Check the Finder sidebar, browse the folder,
+preview an image, and copy a large Unicode-named file into a fresh Mac
+directory. Compare hashes against the original fixture. Eject and repeat.
+Record OS and library versions, never private filenames, serials or session URLs.
+The server exposes all MTP shared storage locally, even during a fixture test.
+
+See [engineering notes and roadmap](ENGINEERING.md) and
+[contributing](CONTRIBUTING.md). Project code is MIT licensed.
