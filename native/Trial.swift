@@ -32,6 +32,7 @@
     let route: [GalaxyItem]
     let folder: GalaxyItem
     let name: String
+    var directories = [String: UInt32]()
     var pending = [String: Stage]()
     var receipts = [String: (Record, SHA256.Digest)]()
 
@@ -56,24 +57,54 @@
 
     func listing() throws -> [Record] { try volume.validate(route, folder: name) }
 
-    static func leaf(_ path: String, storage: String, folder: String) throws -> String {
+    func resolve(_ path: String) throws -> (GalaxyItem, String, [Record]) {
       let parts = path.components(separatedBy: "/")
-      guard parts.count == 5, Array(parts.prefix(4)) == ["", storage, "Download", folder] else {
-        throw POSIXError(.EROFS)
+      guard parts.count >= 5, parts.count <= 36,
+        Array(parts.prefix(4)) == ["", route[0].record.name, "Download", name]
+      else { throw POSIXError(.EROFS) }
+      var nodes = route
+      var parent = folder
+      for index in 4..<(parts.count - 1) {
+        let key = parts.prefix(index + 1).joined(separator: "/")
+        guard let id = directories[key] else { throw POSIXError(.EROFS) }
+        parent = try volume.lookup(parts[index], in: parent)
+        guard parent.record.folder, parent.record.handle == id else { throw POSIXError(.ESTALE) }
+        nodes.append(parent)
       }
-      let file = parts[4].precomposedStringWithCanonicalMapping
+      let file = parts.last!.precomposedStringWithCanonicalMapping
       guard !file.isEmpty, !file.hasPrefix("."), !file.hasSuffix("."), !file.hasSuffix(" "),
         file.utf8.count <= 240, file.rangeOfCharacter(from: .controlCharacters) == nil,
         !file.contains(where: { "\\:*?\"<>|".contains($0) })
       else { throw POSIXError(.EINVAL) }
-      return file
+      return (parent, file, try volume.validate(nodes, folder: name))
     }
 
-    func newName(_ path: String) throws -> String {
-      let file = try Self.leaf(path, storage: route[0].record.name, folder: name)
-      guard try !listing().contains(where: { $0.name.caseInsensitiveCompare(file) == .orderedSame })
+    func newName(_ path: String) throws -> (GalaxyItem, String) {
+      let (dir, file, entries) = try resolve(path)
+      guard !entries.contains(where: { $0.name.caseInsensitiveCompare(file) == .orderedSame })
       else { throw POSIXError(.EEXIST) }
-      return file
+      return (dir, file)
+    }
+
+    func mkdir(_ path: String) throws {
+      let (dir, file) = try newName(path)
+      let id = trial_mkdir(dir.record.storage, dir.record.handle, file)
+      volume.invalidate(dir)
+      guard id != 0, id != UInt32.max else { throw POSIXError(.EIO) }
+      let item = try volume.lookup(file, in: dir)
+      guard item.record.folder, item.record.handle == id else { throw POSIXError(.ESTALE) }
+      directories[path] = id
+    }
+
+    func rmdir(_ path: String) throws {
+      guard let id = directories[path] else { throw POSIXError(.EPERM) }
+      let (dir, file, entries) = try resolve(path)
+      guard entries.contains(where: { $0.folder && $0.name == file && $0.handle == id }),
+        !pending.keys.contains(where: { $0.hasPrefix(path + "/") }),
+        trial_rmdir(dir.record.storage, dir.record.handle, id, file) == 0
+      else { throw POSIXError(.ENOTEMPTY) }
+      directories.removeValue(forKey: path)
+      volume.invalidate(dir)
     }
 
     func digest(_ item: GalaxyItem) throws -> SHA256.Digest {
@@ -105,7 +136,7 @@
       status("send")
       var verified = false
       defer { status(verified ? "verified" : "failed") }
-      let file = try newName(path)
+      let (folder, file) = try newName(path)
       let parent = folder.record
       let id = upload_new(parent.storage, parent.handle, file, stage.path, UInt64(attrs.st_size))
       volume.invalidate(folder)
@@ -122,7 +153,7 @@
       }
       let expected = hash.finalize()
       guard try digest(item) == expected else { throw POSIXError(.EIO) }
-      receipts[file] = (item.record, expected)
+      receipts[path] = (item.record, expected)
       verified = true
     }
 
@@ -131,14 +162,14 @@
     }
 
     func remove(_ path: String) throws {
-      let file = try Self.leaf(path, storage: route[0].record.name, folder: name)
+      let (folder, file, entries) = try resolve(path)
       if pending.removeValue(forKey: path) != nil { return }
-      guard let (record, hash) = receipts[file], !record.folder,
-        try listing().contains(record)
+      guard let (record, hash) = receipts[path], !record.folder,
+        entries.contains(record)
       else { throw POSIXError(.EPERM) }
       let item = try volume.lookup(file, in: folder)
       guard item.record == record, try digest(item) == hash,
-        try listing().contains(record)
+        try resolve(path).2.contains(record)
       else { throw POSIXError(.ESTALE) }
       guard
         delete_trial_file(
@@ -146,7 +177,7 @@
           record.name, record.size) == 0
       else { throw POSIXError(.EIO) }
       status("deleted")
-      receipts.removeValue(forKey: file)
+      receipts.removeValue(forKey: path)
       volume.invalidate(folder)
     }
   }
@@ -158,6 +189,22 @@
     do { return try body(trial, path) } catch let error as POSIXError {
       return -error.code.rawValue
     } catch { return -EIO }
+  }
+
+  @_cdecl("create_directory")
+  func createDirectory(_ raw: UnsafePointer<CChar>) -> Int32 {
+    perform(raw) { trial, path in
+      try trial.mkdir(path)
+      return 0
+    }
+  }
+
+  @_cdecl("remove_directory")
+  func removeDirectory(_ raw: UnsafePointer<CChar>) -> Int32 {
+    perform(raw) { trial, path in
+      try trial.rmdir(path)
+      return 0
+    }
   }
 
   @_cdecl("trial_create")
@@ -210,7 +257,10 @@
   @_cdecl("trial_resize")
   func resizeStage(_ raw: UnsafePointer<CChar>, _ size: Int64) -> Int32 {
     perform(raw) { trial, path in
-      guard let stage = trial.pending[path] else { return -EROFS }
+      guard let stage = trial.pending[path] else {
+        return size < 0 && (trial.directories[path] != nil || trial.receipts[path] != nil)
+          ? 0 : -EROFS
+      }
       if size >= 0 && ftruncate(stage.fd, size) != 0 {
         stage.error = errno
         return -stage.error
@@ -222,8 +272,8 @@
   @_cdecl("trial_metadata")
   func trialMetadata(_ raw: UnsafePointer<CChar>) -> Int32 {
     perform(raw) { trial, path in
-      let file = try Trial.leaf(path, storage: trial.route[0].record.name, folder: trial.name)
-      return trial.pending[path] != nil || trial.receipts[file] != nil ? 0 : -EROFS
+      if trial.directories[path] != nil { return 0 }
+      return trial.pending[path] != nil || trial.receipts[path] != nil ? 0 : -EROFS
     }
   }
 #endif

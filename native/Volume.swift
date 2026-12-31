@@ -152,12 +152,13 @@ final class GalaxyVolume: FSVolume, FSVolume.Handler, FSVolume.ReadWriteHandler 
   // Re-resolve the physical hierarchy independently of Finder's cached nodes.
   func validate(_ route: [GalaxyItem], folder: String) throws -> [Record] {
     try usbLock.withLock {
-      guard route.count == 3 else { throw POSIXError(.EROFS) }
+      guard route.count >= 3 else { throw POSIXError(.EROFS) }
       var parent = root.record
       for (index, node) in route.enumerated() {
         let expected = try checked(node).record
         let live = try listing(parent)
-        let matches = index == 0 ? live : live.filter { $0.name == (index == 1 ? "Download" : folder) }
+        let name = index == 1 ? "Download" : (index == 2 ? folder : expected.name)
+        let matches = index == 0 ? live : live.filter { $0.name == name }
         guard matches.count == 1, let actual = matches.first, actual.folder,
               actual.name == expected.name, actual.storage == expected.storage,
               actual.handle == expected.handle, actual.handle != 0,

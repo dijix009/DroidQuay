@@ -170,7 +170,7 @@ mount. This mount remains unverified. Keep platform security enabled.
 
 The separate DQ_TRIAL build embeds one developer-configured folder name.
 The mount uses the single-threaded macFUSE FSKit loop. Only the exact
-directory advertises owner write permission. Every upload rechecks the
+test directory and newly created descendants advertise owner write permission. Every upload rechecks the
 live volume, parent handles and filename before sending a new MTP object.
 The phone cannot provide an atomic check-and-create against concurrent
 on-device changes. Use disposable files only.
@@ -190,3 +190,11 @@ There is no recursive removal, move to Trash or replacement operation.
 Receipts expire when the helper exits. Tests in native/test.sh use a fake
 transport for rejected operations. A real S25 Ultra passed a 134,217,799
 byte mounted copy, checksum and unlink test with generated Unicode names.
+
+Finder reported 100078 (ENOSYS) on a folder drag before mkdir was
+implemented. The trial now records new directory handles in memory and
+revalidates every component from the storage root before writes. An
+existing subdirectory cannot be used as a destination. New directories
+can be removed only after checking for pending writes and verifying the
+live MTP directory is empty. Do not edit the test tree concurrently on
+the phone. MTP checks and mutations are separate requests.

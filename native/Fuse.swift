@@ -33,7 +33,7 @@ func galaxyStat(_ path: UnsafePointer<CChar>, _ output: UnsafeMutablePointer<sta
         st.st_nlink = a.type == .directory ? 2 : 1
         st.st_mode = mode_t(a.mode) | mode_t(a.type == .directory ? S_IFDIR : S_IFREG)
         #if DQ_TRIAL
-        if let trial, item === trial.folder { st.st_mode |= 0o200 }
+        if let trial, item === trial.folder || trial.directories[String(cString: path)] == item.record.handle { st.st_mode |= 0o200 }
         #endif
         st.st_size = Int64(clamping: a.size)
         st.st_blocks = st.st_size / 512 + (st.st_size % 512 == 0 ? 0 : 1)

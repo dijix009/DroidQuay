@@ -121,3 +121,31 @@ int delete_trial_file(uint32_t storage, uint32_t parent, uint32_t id,
     return match ? LIBMTP_Delete_Object(phone, id) : -1;
 }
 #endif
+
+#ifdef DQ_TRIAL
+uint32_t trial_mkdir(uint32_t storage, uint32_t parent, const char *name) {
+    if (!phone || !parent || parent == UINT32_MAX || !name || !*name ||
+        *name == '.' || strpbrk(name, "/\\")) return 0;
+    char *copy = strdup(name);
+    if (!copy) return 0;
+    uint32_t id = LIBMTP_Create_Folder(phone, copy, parent, storage);
+    free(copy);
+    return id;
+}
+
+int trial_rmdir(uint32_t storage, uint32_t parent, uint32_t id, const char *name) {
+    if (!phone || !parent || !id || id == UINT32_MAX || parent == UINT32_MAX) return -1;
+    LIBMTP_file_t *f = LIBMTP_Get_Filemetadata(phone, id);
+    if (!f) return -1;
+    int match = f->item_id == id && f->parent_id == parent &&
+        f->storage_id == storage && f->filetype == LIBMTP_FILETYPE_FOLDER &&
+        f->filename && !strcmp(f->filename, name);
+    LIBMTP_destroy_file_t(f);
+    if (!match) return -1;
+    LIBMTP_Clear_Errorstack(phone);
+    LIBMTP_file_t *files = LIBMTP_Get_Files_And_Folders(phone, storage, id);
+    if (files) { LIBMTP_destroy_file_t(files); return -1; }
+    if (LIBMTP_Get_Errorstack(phone)) return -1;
+    return LIBMTP_Delete_Object(phone, id);
+}
+#endif

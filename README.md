@@ -44,13 +44,15 @@ Choose **Open Test Folder** in the drive menu. Drag a new, nonempty regular
 file into that folder. Wait for **Upload verified on Galaxy** before
 ejecting. Copying out is available throughout shared storage. Keep originals
 on your Mac. Finder can finish before the phone transfer is verified.
-Avoid concurrent changes on the phone. Folder copies, overwrites, moves,
-renames, resource forks and preservation of Mac metadata are unsupported.
+Avoid concurrent changes on the phone. New folders and nested copies are supported inside the trial folder.
+Only descend into folders created during this mount. Overwrites, moves,
+renames, empty files, resource forks and Mac metadata are unsupported.
 
 **Deletion is permanent.** Select a verified test upload in Finder and
 use Option–Command–Delete. No Trash folder is created. Only uploads from
 this mount session with unchanged object metadata and content can be
-deleted. Previous uploads are protected after reconnect. The rest of
+deleted. Newly created folders must be empty before removal.
+Previous uploads are protected after reconnect. The rest of
 the phone stays read-only even though the trial volume itself mounts
 read-write. Return to the standard app for read-only access everywhere.
 
