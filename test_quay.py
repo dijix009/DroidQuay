@@ -34,9 +34,30 @@ class Finder(unittest.TestCase):
         self.assertEqual(status, 207)
         self.assertIn(file.encode(), xml)
         self.assertEqual(request("GET", file), (200, b"abcdef"))
+        self.assertEqual(request("GET", file.replace("%C3%A9", "e%CC%81")), (200, b"abcdef"))
         self.assertEqual(request("GET", file, Range="bytes=2-4"), (206, b"cde"))
         self.assertEqual(request("HEAD", file), (200, b""))
         self.assertEqual(request("GET", folder+"missing")[0], 404)
         for method in ["PUT", "DELETE", "MOVE", "MKCOL"]:
             self.assertEqual(request(method, file)[0], 403)
         self.assertEqual(request("GET", "/")[0], 403)
+
+
+class LargeFile(unittest.TestCase):
+    def test_seek_past_four_gib(self):
+        from quay import Stream
+
+        class Reader:
+            def read(self, node, offset, count):
+                self.request = offset, count
+                return b"x" * count
+
+        phone = Reader()
+        size = 2**32 + 73
+        stream = Stream(phone, Node(1, 2, False, size))
+        stream.seek(-10, 2)
+        self.assertEqual(stream.read(100), b"x" * 10)
+        self.assertEqual(phone.request, (size - 10, 10))
+        self.assertEqual(stream.read(1), b"")
+        stream.seek(0)
+        self.assertEqual(stream.readinto(bytearray(2**21)), 2**20)
