@@ -94,3 +94,10 @@ server, capability URL and provider cache for each mount. The nobrowse flag
 keeps the WebDAV host out of normal volume discovery. Finder can still show
 network metadata. Investigate FSKit FSGenericURLResource for a future native
 extension. No filesystem extensions are installed by the watcher.
+
+Hardware reconnect passed once on the S25 Ultra. With transfers idle, the
+watcher detected cable removal and unmounted. libmtp logged close errors
+on the missing device. The watcher survived, retried while shared storage
+was unavailable, then mounted automatically when Android granted access.
+A new mounted read matched the original 134,217,799-byte file by SHA-256.
+Mid-upload disconnection remains untested.
