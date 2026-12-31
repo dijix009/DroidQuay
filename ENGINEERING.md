@@ -133,3 +133,25 @@ the menu app away from WebDAV.
 
 References: [Apple FSKit sample](https://developer.apple.com/documentation/fskit/building-a-passthrough-file-system)
 and [generic resources](https://developer.apple.com/documentation/fskit/fsgenericurlresource).
+
+## Local extension packaging and signing test
+
+On macOS 27, `bash native/package-test.sh` builds an isolated test host in
+.venv, embeds a read-only ExtensionKit module and bundles libmtp and libusb.
+The script does not install or activate anything. The ad hoc signatures are
+only for inspecting the layout and verifying the nested code. Do not
+distribute the test bundle or expect an ad hoc build to mount.
+
+During the hardware trial, macOS registered the installed host. Before
+user approval, mount reported a disabled module. After approval, FSKit
+initiated launch but Apple Mobile File Integrity rejected the restricted
+entitlement on the ad hoc executable (error -424). ExtensionKit returned
+error 2. A successful codesign verification alone does not establish
+entitlement authorization.
+
+For native testing use an authorized Apple Development identity and a
+matching macOS provisioning profile with FSKit Module enabled. See
+[Apple's macOS capability table](https://developer.apple.com/help/account/reference/supported-capabilities-macos).
+After provisioning, signing, installation and user approval, stop the
+WebDAV client and use `bash native/mount-test.sh` to request a read-only
+mount. This mount remains unverified. Keep platform security enabled.

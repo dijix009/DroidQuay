@@ -2,7 +2,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key><string>DroidQuayFS</string>
-    <key>CFBundleIdentifier</key><string>org.droidquay.dev.filesystem</string>
+    <key>CFBundleIdentifier</key><string>org.droidquay.fstest.filesystem</string>
     <key>CFBundleName</key><string>DroidQuayFS</string>
     <key>CFBundleDisplayName</key><string>DroidQuay Galaxy</string>
     <key>CFBundlePackageType</key><string>XPC!</string>
