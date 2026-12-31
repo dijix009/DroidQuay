@@ -2,7 +2,7 @@
 
 Browse an Android phone in macOS Finder over USB. Open folders, preview files
 and drag copies onto your Mac. Early read-only prototype targeting Galaxy S25
-Ultra. Synthetic macOS mounting passed. Physical phone testing is pending. No phone app, root, cloud
+Ultra. Read-only Galaxy USB mounting and copy tests passed. No phone app, root, cloud
 account or USB debugging required for files.
 
 ## First connection

@@ -53,3 +53,24 @@ requirements.txt. Optional external tools include [scrcpy](https://github.com/Ge
 No third-party binaries are committed. Before shipping binaries collect exact
 licenses and notices, provide corresponding LGPL source and preserve library
 replacement. Review the final bundle separately.
+
+## Galaxy S25 Ultra hardware results
+
+Apple Silicon, macOS 27.2.1, libmtp 1.1.23. The unlocked Samsung phone in
+file transfer mode exposed one shared volume. A temporary libmtp helper
+received PTP 0x2009 (invalid object handle) creating a folder with parent 0.
+Using the actual Download folder handle worked. Test the MTP root sentinel
+separately before implementing root writes. This was fixture setup only,
+not Finder upload support.
+
+Two read-only mount_webdav sessions, separated by safe unmount and physical
+USB reconnection, exposed only the test path through a filtered provider.
+Finder accepted the open request. Each session listed the accented and
+Korean filename, copied a 179-byte PNG and 134,217,799 random bytes to
+temporary Mac files, matched both original SHA-256 digests, generated a
+Quick Look thumbnail with qlmanage and unmounted cleanly. The larger copies
+took 1.81 and 2.07 seconds from open through buffered writes, excluding
+hashing. These are cached filesystem timings, not raw USB benchmarks.
+
+This does not test unexpected cable loss, automatic remount, Finder drag
+gestures, sustained multi-gigabyte transfers or actual sidebar visibility.
