@@ -1,4 +1,8 @@
 import argparse
+import re
+import tempfile
+from wsgidav.dav_error import DAVError
+from wsgidav import util
 import unicodedata
 import ctypes as c
 import io
@@ -36,6 +40,8 @@ class Phone:
         lib.children.argtypes = [U, U, Emit]
         lib.chunk.argtypes = [U, L, U, c.c_void_p]
         lib.disconnect_usb.restype = None
+        lib.upload_new.argtypes = [U, U, c.c_char_p, c.c_char_p, L]
+        lib.upload_new.restype = U
         status = lib.open_mtp()
         if status:
             raise ConnectionError({
@@ -63,6 +69,13 @@ class Phone:
         if self.lib.children(node.storage, node.id, add):
             raise OSError("USB listing failed. Unlock or reconnect the phone.")
         return result
+
+    def upload(self, parent, name, path, size):
+        ident = self.lib.upload_new(parent.storage, parent.id, name.encode(),
+                                    os.fsencode(path), size)
+        if not ident:
+            raise DAVError(502)
+        return Node(parent.storage, ident, False, size)
 
     def read(self, node, offset, count):
         buf = c.create_string_buffer(count)
@@ -100,11 +113,44 @@ class Stream(io.RawIOBase):
 
 
 class Folder(DAVCollection):
+    def create_empty_resource(self, name):
+        name = unicodedata.normalize("NFC", name)
+        self.provider.check_new(self.node, name)
+        self.provider.pending.add(name)
+        return self.provider.get_resource_inst(util.join_uri(self.path, name), self.environ)
+
     def get_member_names(self):
         return list(self.provider.listing(self.node))
 
 
 class File(DAVNonCollection):
+    def begin_write(self, *, content_type=None):
+        if self.node.id or self.name not in self.provider.pending:
+            raise DAVError(403)
+        self.stage = tempfile.NamedTemporaryFile(delete=False)
+        return self.stage
+
+    def end_write(self, *, with_errors):
+        if not hasattr(self, "stage"):
+            return
+        path = Path(self.stage.name)
+        try:
+            self.stage.close()
+            size = path.stat().st_size
+            expected = self.environ.get("CONTENT_LENGTH")
+            if with_errors or (expected and int(expected) != size):
+                self.provider.pending.discard(self.name)
+                raise DAVError(400)
+            if not size:  # webdavfs reserves the name before sending data
+                return
+            store = self.provider
+            store.pending.discard(self.name)
+            store.check_new(store.target, self.name)
+            store.cache.clear()
+            self.node = store.phone.upload(store.target, self.name, path, size)
+        finally:
+            path.unlink(missing_ok=True)
+
     def get_content_length(self):
         return self.node.size
 
@@ -126,13 +172,42 @@ class File(DAVNonCollection):
 
 
 class Storage(DAVProvider):
-    def __init__(self, phone):
+    def __init__(self, phone, trial=None):
         super().__init__()
+        self.pending = set()
+        self.trial = trial
         self.phone = phone
+        self.target = self.resolve_trial() if trial else None
         self.cache = {}
 
+    def resolve_trial(self):
+        if not re.fullmatch(r"DroidQuay-Test-[0-9a-f]{12}", self.trial):
+            raise ValueError("Invalid trial folder")
+        volumes = self.phone.children(Node())
+        if len(volumes) != 1:
+            raise ConnectionError("Expected one shared volume")
+        node = next(iter(volumes.values()))
+        for part in ("Download", self.trial):
+            node = self.phone.children(node).get(part)
+            if not node or not node.folder or node.id in (0, 0xffffffff):
+                raise ConnectionError("Test folder unavailable")
+        return node
+
+    def is_target(self, node):
+        return self.target and (node.storage, node.id) == (self.target.storage, self.target.id)
+
+    def check_new(self, parent, name):
+        if not self.is_target(parent) or not self.is_target(self.resolve_trial()):
+            raise DAVError(403)
+        if (not name or name.startswith(".") or name.endswith((" ", "."))
+                or any(ch in '/\\:*?"<>|' or ord(ch) < 32 for ch in name)
+                or len(name.encode()) > 240):
+            raise DAVError(403)
+        if any(n.casefold() == name.casefold() for n in self.phone.children(parent)):
+            raise DAVError(409)
+
     def is_readonly(self):
-        return True
+        return self.target is None
 
     def listing(self, node):
         now = time.monotonic()
@@ -146,7 +221,11 @@ class Storage(DAVProvider):
         for part in filter(None, path.split("/")):
             if not node.folder:
                 return None
-            node = self.listing(node).get(unicodedata.normalize("NFC", part))
+            part = unicodedata.normalize("NFC", part)
+            if self.is_target(node) and part in self.pending:
+                node = Node(node.storage, 0, False)
+            else:
+                node = self.listing(node).get(part)
             if node is None:
                 return None
         resource = (Folder if node.folder else File)(path, environ)
@@ -154,20 +233,22 @@ class Storage(DAVProvider):
         return resource
 
 
-def application(phone, prefix):
+def application(phone, prefix, trial=None):
     app = WsgiDAVApp({
         "mount_path": prefix,
-        "provider_mapping": {"/": Storage(phone)},
+        "provider_mapping": {"/": Storage(phone, trial)},
         "simple_dc": {"user_mapping": {"*": True}},
         "dir_browser": {"enable": False},
-        "lock_storage": False,
+        "lock_storage": bool(trial),
         "verbose": 0,
     })
 
     def gate(env, start):
         path = env["PATH_INFO"]
-        if not path.startswith(prefix + "/") or env["REQUEST_METHOD"] not in (
-                "GET", "HEAD", "OPTIONS", "PROPFIND"):
+        allowed = {"GET", "HEAD", "OPTIONS", "PROPFIND"}
+        if trial:
+            allowed.update(("PUT", "LOCK", "UNLOCK"))
+        if not path.startswith(prefix + "/") or env["REQUEST_METHOD"] not in allowed:
             start("403 Forbidden", [("Content-Length", "0")])
             return []
         env["SCRIPT_NAME"] = prefix

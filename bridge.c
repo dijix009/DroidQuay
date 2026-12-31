@@ -75,3 +75,25 @@ int chunk(uint32_t id, uint64_t offset, uint32_t size, unsigned char *out) {
     free(data);
     return (int)got;
 }
+
+#include <string.h>
+
+/* Only called with a freshly resolved, non-root test directory. */
+uint32_t upload_new(uint32_t storage, uint32_t parent, const char *name,
+                    const char *source, uint64_t size) {
+    if (!phone || !parent || parent == LIBMTP_FILES_AND_FOLDERS_ROOT ||
+        !name || !*name || *name == '.' || strpbrk(name, "/\\") || !size)
+        return 0;
+    LIBMTP_file_t *f = LIBMTP_new_file_t();
+    if (!f) return 0;
+    f->filename = strdup(name);
+    f->filesize = size;
+    f->filetype = LIBMTP_FILETYPE_UNKNOWN;
+    f->storage_id = storage;
+    f->parent_id = parent;
+    uint32_t id = 0;
+    if (f->filename && !LIBMTP_Send_File_From_File(phone, source, f, NULL, NULL))
+        id = f->item_id;
+    LIBMTP_destroy_file_t(f);
+    return id;
+}
