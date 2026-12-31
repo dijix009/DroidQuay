@@ -20,4 +20,8 @@ if [[ ! -f .venv/installed || requirements.txt -nt .venv/installed ]]; then
   touch .venv/installed
 fi
 sh build.sh
+if [[ "${1:-}" == "--galaxy" ]]; then
+  shift
+  exec .venv/bin/python galaxy.py "$@"
+fi
 exec .venv/bin/python quay.py "$@"

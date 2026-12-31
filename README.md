@@ -1,7 +1,7 @@
 # DroidQuay
 
 Browse an Android phone in macOS Finder over USB. Open folders, preview files
-and drag copies onto your Mac. Early read-only prototype targeting Galaxy S25
+and drag copies onto your Mac. Read-only by default. Early prototype targeting Galaxy S25
 Ultra. Read-only Galaxy USB mounting and copy tests passed. No phone app, root, cloud
 account or USB debugging required for files.
 
@@ -25,8 +25,8 @@ account or USB debugging required for files.
 Only shared storage exposed by Android MTP is visible. Secure Folder and
 private app data are excluded. Directory entries refresh after eight seconds
 plus Finder caching. Devices need MTP partial reads. Finder may report errors
-when attempting to write metadata. Upload, rename, delete, background
-reconnection and automatic launch on cable insertion are future work.
+when attempting to write metadata. Rename, delete, and automatic
+launch on cable insertion are future work.
 
 ## Optional screen mirroring and control
 
@@ -46,7 +46,7 @@ Local processes with the URL can read shared storage. Finder may retain
 recent servers, thumbnails and local copies. No network sharing is required.
 The C adapter links to separately installed [libmtp](https://github.com/libmtp/libmtp)
 and fetches requested byte ranges. One worker serializes USB access.
-No phone write operations are implemented.
+Only the optional Galaxy trial enables new file uploads.
 
 Add a vendor ID and Profile in profiles.py. Profiles currently determine the
 volume URL name and printed folder hints. Samsung uses USB ID 04e8.
@@ -78,3 +78,26 @@ The server exposes all MTP shared storage locally, even during a fixture test.
 
 See [engineering notes and roadmap](ENGINEERING.md) and
 [contributing](CONTRIBUTING.md). Project code is MIT licensed.
+
+## Galaxy automatic reconnect and upload trial
+
+Run `bash Connect.command --galaxy` instead of the standard launcher.
+Keep it running. The watcher polls Samsung USB sessions and opens Galaxy
+directly in Finder. The hidden WebDAV mount is located at
+`~/Library/Application Support/DroidQuay/Galaxy`. Use Go to Folder there
+while connected. Never save files to the bare mount directory when offline.
+WebDAV still uses loopback. A real filesystem extension is future work.
+Ejecting manually pauses mounting until a fresh USB session. Close open
+files if unmount is busy. Control-C stops the watcher.
+
+For development only, append `--trial DroidQuay-Test-xxxxxxxxxxxx`, replacing
+the suffix with the twelve lowercase hex digits of an existing dedicated
+fixture folder under Download. Requires a single storage volume. The server
+accepts new nonempty regular files directly inside this folder only. Anyone
+with the local session URL has these same permissions. Keep other MTP clients
+closed and avoid concurrent edits on the phone. No replace, delete, rename,
+folder creation, hidden files or metadata writes. The entire mount may look
+writable. Finder can report metadata errors and cache an incomplete transfer.
+Uploads stage in a private temporary file on the Mac before USB transfer.
+Allow enough local space. Do not disconnect during copies. Interrupted writes
+can leave partial data. Verify copies independently before relying on them.

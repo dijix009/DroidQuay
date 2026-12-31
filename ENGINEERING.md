@@ -2,7 +2,7 @@
 
 ## Current decision
 
-Keep read-only loopback WebDAV for the Galaxy trial. macOS already supplies
+Keep loopback WebDAV read-only by default. macOS already supplies
 the client. This avoids system extensions and permits ranged reads. Costs
 include HTTP copies, Finder metadata traffic and a single worker that can
 block browsing during a transfer. Measure latency and throughput on real USB
@@ -74,3 +74,23 @@ hashing. These are cached filesystem timings, not raw USB benchmarks.
 
 This does not test unexpected cable loss, automatic remount, Finder drag
 gestures, sustained multi-gigabyte transfers or actual sidebar visibility.
+
+## Scoped WebDAV upload trial
+
+The macOS WebDAV client issued an empty PUT, LOCK, data PUT and UNLOCK.
+Reserve names in memory and reject AppleDouble sidecars. Stage a complete
+body on local disk, refresh the target handle and check for collisions before
+libmtp sends a new object. MTP does not guarantee atomic exclusive creation
+against simultaneous edits on the phone.
+
+A first mounted write closed without error but returned an empty readback.
+Its cause remains unresolved. After remounting, a fresh Unicode filename
+accepted 134,217,799 bytes. A separate HTTP GET bypassed the Mac filesystem
+cache and read matching SHA-256 data from MTP. This exercised the macOS
+filesystem API, not a physical drag gesture. Do not rely on close alone.
+
+The Samsung watcher tracks USB session changes in memory and creates a new
+server, capability URL and provider cache for each mount. The nobrowse flag
+keeps the WebDAV host out of normal volume discovery. Finder can still show
+network metadata. Investigate FSKit FSGenericURLResource for a future native
+extension. No filesystem extensions are installed by the watcher.
