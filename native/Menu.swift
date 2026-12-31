@@ -1,5 +1,25 @@
 import SwiftUI
 import AppKit
+import IOKit
+
+// Keep only the transient IORegistry entry ID. Do not retain phone identifiers.
+func samsungSession() -> UInt64? {
+    var iterator: io_iterator_t = 0
+    guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOUSBHostDevice"), &iterator) == KERN_SUCCESS else { return nil }
+    defer { IOObjectRelease(iterator) }
+    var match: UInt64?
+    while true {
+        let device = IOIteratorNext(iterator)
+        if device == 0 { break }
+        defer { IOObjectRelease(device) }
+        let vendor = IORegistryEntryCreateCFProperty(device, "idVendor" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? NSNumber
+        guard vendor?.intValue == 0x04e8 else { continue }
+        var id: UInt64 = 0
+        guard match == nil, IORegistryEntryGetRegistryEntryID(device, &id) == KERN_SUCCESS else { return nil }
+        match = id
+    }
+    return match
+}
 
 @MainActor
 final class Galaxy: ObservableObject {
@@ -8,89 +28,118 @@ final class Galaxy: ObservableObject {
     @Published var capacity: Int64 = 0
     @Published var available: Int64 = 0
     @Published var running = false
-    private var process: Process?
-    private var closing = false
-    private let repo = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
     let root = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/DroidQuay/Galaxy")
-    lazy var trial: String? = {
-        guard let value = try? String(contentsOf: repo.appendingPathComponent(".venv/trial/name"), encoding: .utf8),
-              value.wholeMatch(of: /DroidQuay-Test-[0-9a-f]{12}/) != nil else { return nil }
-        return value
-    }()
+    private var child: Process?
+    private var session: UInt64?
+    private var ejected: UInt64?
+    private var quitting = false
+    private var ejecting = false
+    private var watcher: Task<Void, Never>?
 
     func start() {
-        guard process == nil else { return }
-        let task = Process()
-        let pipe = Pipe()
-        task.executableURL = repo.appendingPathComponent(".venv/bin/python")
-        task.currentDirectoryURL = repo
-        task.arguments = ["-u", "galaxy.py"] + (trial.map { ["--trial", $0] } ?? [])
-        task.standardOutput = pipe
-        task.standardError = FileHandle.nullDevice
-        task.terminationHandler = { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                self.process = nil
-                self.running = false
-                self.mounted = false
-                self.state = "Stopped"
-                if self.closing { NSApp.terminate(nil) }
+        guard !running else { return }
+        running = true
+        ejected = nil
+        watcher = Task {
+            while !Task.isCancelled {
+                check()
+                try? await Task.sleep(for: .seconds(3))
             }
         }
-        do {
-            try task.run()
-            process = task
-            running = true
+    }
+
+    private func check() {
+        let current = samsungSession()
+        if child != nil {
+            if current != session || !running { eject(); return }
+            if !mounted && isMount(root.path) {
+                mounted = true
+                state = "Connected via USB"
+                if let info = try? FileManager.default.attributesOfFileSystem(forPath: root.path) {
+                    capacity = (info[.systemSize] as? NSNumber)?.int64Value ?? 0
+                    available = (info[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
+                }
+                NSWorkspace.shared.open(root)
+            }
+            return
+        }
+        guard running else { return }
+        guard let current else {
+            ejected = nil
             state = "Waiting for Galaxy"
-            Task {
-                do {
-                    for try await line in pipe.fileHandleForReading.bytes.lines {
-                        guard process === task else { break }
-                        receive(line)
-                    }
-                } catch { if process === task { state = "Status unavailable" } }
+            return
+        }
+        guard ejected != current else { return }
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            guard !isMount(root.path), root.resolvingSymlinksInPath().path == root.path,
+                  try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty else {
+                state = "Mount folder in use"
+                return
             }
-        } catch { state = "Could not launch bridge" }
+            let task = Process()
+            task.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/GalaxyDrive")
+            task.arguments = [root.path]
+            task.standardOutput = FileHandle.nullDevice
+            task.standardError = FileHandle.nullDevice
+            task.terminationHandler = { [weak self] task in
+                Task { @MainActor in
+                    guard let self, self.child === task else { return }
+                    if self.mounted && self.running && self.session == samsungSession() {
+                        self.ejected = self.session
+                        self.state = "Ejected · reconnect USB"
+                    } else {
+                        self.state = self.running ? "Check USB file transfer and macFUSE" : "Stopped"
+                    }
+                    self.child = nil
+                    self.mounted = false
+                    self.ejecting = false
+                    if self.quitting { NSApp.terminate(nil) }
+                }
+            }
+            state = "Connecting…"
+            try task.run()
+            session = current
+            child = task
+        } catch { state = "Cannot start drive" }
     }
 
-    func receive(_ line: String) {
-        let parts = line.split(separator: " ")
-        if parts.count == 3 && parts[0] == "Capacity" {
-            capacity = Int64(parts[1]) ?? 0
-            available = Int64(parts[2]) ?? 0
-        } else if line == "Galaxy mounted" {
-            mounted = true
-            state = "Connected via USB"
-        } else if line == "Galaxy detached" || line == "Ejected" {
-            mounted = false
-            state = line == "Ejected" ? "Ejected · reconnect USB" : "Waiting for Galaxy"
-        } else if line.hasPrefix("Close open") {
-            state = "Close open files to eject"
-        } else if line.hasPrefix("No shared") || line.hasPrefix("Test folder") {
-            state = "Unlock phone and check access"
-        } else if line.hasPrefix("Mount failed") || line.hasPrefix("Cannot open") {
-            state = "Connection failed · retrying"
+    private func eject() {
+        guard let child, !ejecting else { return }
+        if !isMount(root.path) {
+            if child.isRunning { child.terminate() }
+            return
         }
+        ejecting = true
+        state = "Ejecting…"
+        let command = Process()
+        command.executableURL = URL(fileURLWithPath: "/sbin/umount")
+        command.arguments = [root.path]
+        command.terminationHandler = { [weak self] command in
+            Task { @MainActor in
+                guard let self, self.child === child else { return }
+                if command.terminationStatus != 0 {
+                    self.ejecting = false
+                    self.state = "Close files and retry eject"
+                }
+            }
+        }
+        do { try command.run() }
+        catch { ejecting = false; state = "Could not eject" }
     }
 
-    func open(_ folder: Bool) {
-        guard mounted, isMount(root.path) else { return }
-        var url = root
-        if folder, let trial {
-            guard let volume = try? FileManager.default.contentsOfDirectory(at: root,
-                includingPropertiesForKeys: nil, options: .skipsHiddenFiles).first else { return }
-            url = volume.appendingPathComponent("Download").appendingPathComponent(trial)
-        }
-        NSWorkspace.shared.open(url)
+    func open() {
+        if mounted && isMount(root.path) { NSWorkspace.shared.open(root) }
     }
 
     func stop(quit: Bool = false) {
-        closing = quit
-        if let process, process.isRunning {
-            state = "Ejecting…"
-            process.terminate()
-        } else if quit { NSApp.terminate(nil) }
+        quitting = quit
+        running = false
+        watcher?.cancel()
+        if child != nil { eject() }
+        else if quit { NSApp.terminate(nil) }
+        else { state = "Stopped" }
     }
 }
 
@@ -120,16 +169,13 @@ struct Panel: View {
                         Text("\(device.available.formatted(.byteCount(style: .file))) free of \(device.capacity.formatted(.byteCount(style: .file)))").font(.caption)
                     }
                 }
-                Button { device.open(false) } label: {
+                Button { device.open() } label: {
                     Label("Open Galaxy in Finder", systemImage: "folder").frame(maxWidth: .infinity)
                 }.buttonStyle(.borderedProminent).controlSize(.large)
-                if device.trial != nil {
-                    Button("Open Test Folder") { device.open(true) }
-                    Text("New files only in the test folder. All other folders are read-only.").font(.caption)
-                } else { Text("Read-only").font(.caption) }
+                Text("Read-only").font(.caption)
             }
             Divider()
-            Text("DroidQuay  ·  Local WebDAV").font(.caption).foregroundStyle(.secondary)
+            Text("DroidQuay  ·  macFUSE · FSKit").font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button(device.running ? "Stop & Eject" : "Connect") {
                     if device.running { device.stop() } else { device.start() }

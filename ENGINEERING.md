@@ -2,11 +2,21 @@
 
 ## Current decision
 
-Keep loopback WebDAV read-only by default. macOS already supplies
-the client. This avoids system extensions and permits ranged reads. Costs
-include HTTP copies, Finder metadata traffic and a single worker that can
-block browsing during a transfer. Measure latency and throughput on real USB
-before optimizing. The synthetic mount bypasses MTP and Finder's UI.
+Use macFUSE 5.5 in local FSKit mode for the Galaxy menu app. The Swift
+adapter calls the same GalaxyVolume reader as the standalone extension.
+The C adapter fixes backend=fskit,local,ro and provides no write operations.
+The helper is built with DROIDQUAY_READ_ONLY. macFUSE is an external
+dependency, never bundled. Retain the legacy WebDAV path for installations
+without macFUSE. Review redistribution terms before distributing any builds.
+
+On macOS 27.2.1 the signed macFUSE module mounted the S25 Ultra as Galaxy.
+The OS reported local, read-only, browsable and ejectable. A 134,217,799-byte
+test file matched its SHA-256 after a tail seek and full read. Quick Look
+produced a thumbnail. The installed app uses no Python or HTTP server.
+After physical disconnect and reconnect, the menu watcher started a fresh
+helper and remounted automatically. The checksum and thumbnail passed again.
+The app monitors transient IORegistry entry IDs and does not store serials.
+See [macFUSE backends](https://github.com/macfuse/macfuse/wiki/FUSE-Backends).
 
 * [libmtp](https://github.com/libmtp/libmtp) provides uncached enumeration
   and partial reads. Verify Samsung partial reads above 4 GiB, empty folders,

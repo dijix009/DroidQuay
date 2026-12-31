@@ -5,7 +5,33 @@ and drag copies onto your Mac. Read-only by default. Early prototype targeting G
 Ultra. Read-only Galaxy USB mounting and copy tests passed. No phone app, root, cloud
 account or USB debugging required for files.
 
-## First connection
+## Local Galaxy drive · macOS 27
+
+The SwiftUI app mounts a Samsung phone as an ejectable, read-only local
+volume using the **macFUSE (local)** FSKit module. No WebDAV, Python runtime,
+kernel extension approval or developer membership is needed for this path.
+The separately installed [macFUSE 5.5](https://github.com/macfuse/macfuse/releases/tag/macfuse-5.5.0)
+package contains both user-space and kernel components. DroidQuay selects
+only the FSKit backend. Leave Full Security enabled. Some macFUSE components
+are closed source and carry separate license terms.
+
+1. Install macFUSE 5.5 and enable **macFUSE (local)** under System Settings →
+   General → Login Items & Extensions → File System Extensions.
+2. To build from source, install Xcode 27, libmtp and pkg-config
+   (for example `brew install libmtp pkgconf`). Run `bash native/build.sh`
+   and open `.venv/local/DroidQuay.app`. This is a local development build.
+3. Close competing MTP clients. Unlock one Galaxy, connect a USB data cable,
+   select File transfer and allow access. Look for Galaxy under Finder
+   Locations or use the drive menu → Open Galaxy in Finder.
+4. Eject before unplugging. After an intentional Finder eject, reconnect USB
+   to start a new session. Use Stop & Eject or Quit to stop the menu watcher.
+
+The drive shows shared storage only. Directory listings are cached until
+eject. To see newly added files, reconnect. Use `bash native/check-drive.sh`
+to verify a running build installed in ~/Applications, or pass its app path.
+Do not start a second DroidQuay bridge while mounted.
+
+## Legacy WebDAV launcher
 
 1. Install [Homebrew](https://brew.sh) and Apple's command line tools if
    prompted. Unzip DroidQuay into a writable folder and review the scripts.
@@ -102,24 +128,14 @@ Uploads stage in a private temporary file on the Mac before USB transfer.
 Allow enough local space. Do not disconnect during copies. Interrupted writes
 can leave partial data. Verify copies independently before relying on them.
 
-## SwiftUI development app
-
-After running the setup and stopping any existing watcher, run
-`bash native/build.sh && open .venv/DroidQuay.app` on the development Mac.
-Keep the bundle in place. It runs the adjacent Python environment and C
-bridge. The menu shows USB state, storage at mount time, Finder shortcuts
-and eject controls. Use Quit to stop the watcher before switching builds.
-If .venv/trial/name contains exactly an existing trial folder name, the app
-requests the scoped upload trial. Otherwise it starts read-only.
-
-## Read-only FSKit development build
+## Experimental standalone FSKit extension
 
 The native volume targets the macOS 27 SDK and Swift 6. Run
 `bash native/test.sh` for offline volume checks. With libmtp and pkg-config
 available, `bash native/probe.sh` links the extension executable and runs
 a standalone resource probe. Neither command installs an extension.
 The optional `--usb` test requires exclusive access and the local Galaxy
-test fixture. Stop the menu app's WebDAV bridge first.
+test fixture. Stop the menu app and any WebDAV bridge first.
 
-The menu app still uses WebDAV. A native Finder mount requires a signed
-and enabled FSKit extension. See ENGINEERING.md for current limitations.
+The standalone extension requires its own authorized signing identity.
+The local drive above uses the signed macFUSE extension instead. See ENGINEERING.md for current limitations.
