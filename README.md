@@ -101,3 +101,20 @@ writable. Finder can report metadata errors and cache an incomplete transfer.
 Uploads stage in a private temporary file on the Mac before USB transfer.
 Allow enough local space. Do not disconnect during copies. Interrupted writes
 can leave partial data. Verify copies independently before relying on them.
+
+## SwiftUI development app
+
+After running the setup and stopping any existing watcher, run
+`bash native/build.sh && open .venv/DroidQuay.app` on the development Mac.
+Keep the bundle in place. It runs the adjacent Python environment and C
+bridge. The menu shows USB state, storage at mount time, Finder shortcuts
+and eject controls. Use Quit to stop the watcher before switching builds.
+If .venv/trial/name contains exactly an existing trial folder name, the app
+requests the scoped upload trial. Otherwise it starts read-only.
+
+## FSKit experiment
+
+With a macOS 26+ SDK and libmtp installed, `bash native/probe.sh` builds
+and exercises FSUnaryFileSystemOperations in a standalone process. No
+extension is registered. The optional --usb check requires the local
+hardware fixture and exclusive access to the phone. See ENGINEERING.md.

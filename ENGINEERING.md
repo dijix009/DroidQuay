@@ -101,3 +101,26 @@ on the missing device. The watcher survived, retried while shared storage
 was unavailable, then mounted automatically when Android granted access.
 A new mounted read matched the original 134,217,799-byte file by SHA-256.
 Mid-upload disconnection remains untested.
+
+## Native volume feasibility
+
+The standalone Swift probe recognizes droidquay://galaxy/ as an
+FSGenericURLResource and rejects an unrelated URL. The URL is an opaque
+selector. It requires no network endpoint. loadResource intentionally
+returns ENOTSUP until an FSVolume implementation exists.
+
+On the Galaxy S25 Ultra with WebDAV stopped, the separate read-only Swift
+test enumerated MTP handles and read a 134,217,799-byte fixture in bounded
+chunks. SHA-256 matched the Mac original. This validates host-process USB
+access only. No extension sandbox or Finder filesystem callbacks ran.
+
+Next implement a read-only FSVolume with per-session item identity, lookup,
+directory cookies, attributes, bounded reads, reclaim and detach handling.
+Test in-process before packaging a UnaryFileSystemExtension. Evaluate USB
+access from the sandbox and a signed app-owned XPC transport if necessary.
+Do not start a second MTP client. Resolve signing and request permission
+before installing or enabling an extension. Confirm the Finder sidebar,
+eject, Quick Look and USB reconnect on hardware before switching defaults.
+
+References: [Apple FSKit sample](https://developer.apple.com/documentation/fskit/building-a-passthrough-file-system)
+and [generic resources](https://developer.apple.com/documentation/fskit/fsgenericurlresource).
