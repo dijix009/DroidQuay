@@ -6,3 +6,4 @@ uint32_t upload_new(uint32_t, uint32_t, const char *, const char *, uint64_t);
 int delete_trial_file(uint32_t, uint32_t, uint32_t, const char *, uint64_t);
 uint32_t trial_mkdir(uint32_t, uint32_t, const char *);
 int trial_rmdir(uint32_t, uint32_t, uint32_t, const char *);
+int trial_relocate(uint32_t, uint32_t, uint32_t, const char *, uint32_t, const char *, int);

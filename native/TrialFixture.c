@@ -51,3 +51,8 @@ int trial_rmdir(uint32_t s, uint32_t p, uint32_t id, const char *name) {
     created = 0;
     return 0;
 }
+int trial_relocate(uint32_t s, uint32_t p, uint32_t id, const char *name,
+                   uint32_t target, const char *dest, int directory) {
+    assert(0 && "blocked rename reached USB");
+    return -1;
+}

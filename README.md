@@ -45,16 +45,24 @@ file into that folder. Wait for **Upload verified on Galaxy** before
 ejecting. Copying out is available throughout shared storage. Keep originals
 on your Mac. Finder can finish before the phone transfer is verified.
 Avoid concurrent changes on the phone. New folders and nested copies are supported inside the trial folder.
-Only descend into folders created during this mount. Overwrites, moves,
-renames, empty files, resource forks and Mac metadata are unsupported.
+Rename or move verified uploads and new folders within the test tree.
+Use separate steps to rename and move. Existing destinations, case-only
+renames and changes to items from previous sessions are rejected. Only
+folders created in the current session can receive nested writes. Empty
+files, resource forks and preservation of Mac metadata are unsupported.
 
-**Deletion is permanent.** Select a verified test upload in Finder and
-use Option–Command–Delete. No Trash folder is created. Only uploads from
-this mount session with unchanged object metadata and content can be
-deleted. Newly created folders must be empty before removal.
-Previous uploads are protected after reconnect. The rest of
-the phone stays read-only even though the trial volume itself mounts
-read-write. Return to the standard app for read-only access everywhere.
+**Recovery** — Use Option–Command–Delete on a verified upload. Before
+removing a file, DroidQuay saves and verifies a local copy. If the backup
+fails, deletion is refused. Empty folders have no backup. The phone's
+Trash is not involved. Use **Open Recovery Folder** in the trial app and
+drag the file back into the test folder. Choose a new name on the Mac
+if the destination is occupied. Every deletion has its own UUID folder
+under `~/Library/Application Support/DroidQuay/Recovery`, preserving the
+relative path. Backups stay on the Mac until you remove them and consume
+disk space. They contain file data in plain form under your user account.
+
+All other phone locations remain read-only. Quit the trial and start
+the standard app to return to a fully read-only mount.
 
 ## Legacy WebDAV launcher
 

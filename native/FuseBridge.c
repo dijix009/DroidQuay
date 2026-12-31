@@ -60,6 +60,10 @@ static int space(const char *path, struct statvfs *v) {
 }
 
 #ifdef DQ_TRIAL
+extern int trial_rename(const char *, const char *);
+static int relocate(const char *from, const char *to, unsigned flags) {
+    return (flags & ~RENAME_NOREPLACE) ? -EINVAL : trial_rename(from, to);
+}
 extern int create_directory(const char *);
 extern int remove_directory(const char *);
 static int make_dir(const char *p, mode_t mode) { return create_directory(p); }
@@ -112,7 +116,7 @@ int mount_galaxy(const char *mountpoint) {
         .getattr = attributes, .readdir = directory, .open = open_readonly,
         .read = read_data, .statfs = space,
 #ifdef DQ_TRIAL
-        .mkdir = make_dir, .rmdir = remove_directory,
+        .rename = relocate, .mkdir = make_dir, .rmdir = remove_directory,
         .setxattr = metadata_set, .getxattr = metadata_get,
         .listxattr = metadata_list, .removexattr = metadata_remove,
         .truncate = size_upload, .chmod = mode_upload, .chown = owner_upload, .utimens = time_upload, .setattr = stage_attributes, .mknod = new_file, .create = create_upload, .write = write_upload, .release = finish_upload,

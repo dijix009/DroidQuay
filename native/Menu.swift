@@ -115,7 +115,7 @@ final class Galaxy: ObservableObject {
                         case "DQ:send": transfer = "Sending and verifying…"
                         case "DQ:verified": transfer = "Upload verified on Galaxy"
                         case "DQ:failed": transfer = "Upload failed · keep your original"
-                        case "DQ:deleted": transfer = "Test upload deleted"
+                        case "DQ:deleted": transfer = "Recovery copy saved on Mac"
                         default: break
                         }
                     }
@@ -200,10 +200,17 @@ struct Panel: View {
                 }.buttonStyle(.borderedProminent).controlSize(.large)
                 if device.trialFolder != nil {
                     Button("Open Test Folder") { device.openTrial() }
-                    Text("Only the test folder accepts new files. Deletion is permanent and limited to verified uploads from this session.")
+                    Text("Only the test folder accepts new files. Deleted uploads are backed up on this Mac. Only current-session uploads can be changed.")
                         .font(.caption).fixedSize(horizontal: false, vertical: true)
                     if !device.transfer.isEmpty { Text(device.transfer).font(.callout) }
                 } else { Text("Read-only").font(.caption) }
+            }
+            if device.trialFolder != nil {
+                    Button("Open Recovery Folder") {
+                        let url = device.root.deletingLastPathComponent().appendingPathComponent("Recovery")
+                        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                        NSWorkspace.shared.open(url)
+                    }
             }
             Divider()
             Text("DroidQuay  ·  macFUSE · FSKit").font(.caption).foregroundStyle(.secondary)

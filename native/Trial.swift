@@ -28,6 +28,8 @@
   }
 
   final class Trial {
+    var recoveryRoot = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("Library/Application Support/DroidQuay/Recovery")
     let volume: GalaxyVolume
     let route: [GalaxyItem]
     let folder: GalaxyItem
@@ -81,7 +83,8 @@
 
     func newName(_ path: String) throws -> (GalaxyItem, String) {
       let (dir, file, entries) = try resolve(path)
-      guard !entries.contains(where: { $0.name.caseInsensitiveCompare(file) == .orderedSame })
+      guard !pending.keys.contains(where: { $0.caseInsensitiveCompare(path) == .orderedSame }),
+        !entries.contains(where: { $0.name.caseInsensitiveCompare(file) == .orderedSame })
       else { throw POSIXError(.EEXIST) }
       return (dir, file)
     }
@@ -107,7 +110,7 @@
       volume.invalidate(dir)
     }
 
-    func digest(_ item: GalaxyItem) throws -> SHA256.Digest {
+    func digest(_ item: GalaxyItem, copy: FileHandle? = nil) throws -> SHA256.Digest {
       var hash = SHA256()
       var bytes = [UInt8](repeating: 0, count: 1_048_576)
       var offset: Int64 = 0
@@ -116,7 +119,9 @@
           try volume.transfer(item, offset: offset, length: $0.count, buffer: $0)
         }
         guard got > 0 else { throw POSIXError(.EIO) }
-        hash.update(data: Data(bytes.prefix(got)))
+        let data = Data(bytes.prefix(got))
+        try copy?.write(contentsOf: data)
+        hash.update(data: data)
         offset += Int64(got)
       }
       return hash.finalize()
@@ -161,6 +166,100 @@
       try? FileHandle.standardOutput.write(contentsOf: Data("DQ:\(value)\n".utf8))
     }
 
+    // Keep an independent Mac copy. A failed or partial backup never authorizes unlink.
+    func backup(_ item: GalaxyItem, path: String, expected: SHA256.Digest) throws {
+      let fm = FileManager.default
+      let base = recoveryRoot
+      try fm.createDirectory(
+        at: base, withIntermediateDirectories: true,
+        attributes: [.posixPermissions: 0o700])
+      guard base.resolvingSymlinksInPath().path == base.standardizedFileURL.path else {
+        throw POSIXError(.EPERM)
+      }
+      let batch = base.appendingPathComponent(UUID().uuidString)
+      guard Darwin.mkdir(batch.path, 0o700) == 0 else { throw POSIXError(.EIO) }
+      let relative = path.components(separatedBy: "/").dropFirst(4).joined(separator: "/")
+      let saved = batch.appendingPathComponent(relative)
+      try fm.createDirectory(
+        at: saved.deletingLastPathComponent(), withIntermediateDirectories: true,
+        attributes: [.posixPermissions: 0o700])
+      let fd = Darwin.open(saved.path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+      guard fd >= 0 else { throw POSIXError(.EIO) }
+      let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+      var complete = false
+      defer { if !complete { try? fm.removeItem(at: saved) } }
+      guard try digest(item, copy: output) == expected else { throw POSIXError(.ESTALE) }
+      try output.synchronize()
+      try output.seek(toOffset: 0)
+      var hash = SHA256()
+      while let data = try output.read(upToCount: 1_048_576), !data.isEmpty {
+        hash.update(data: data)
+      }
+      guard hash.finalize() == expected else { throw POSIXError(.EIO) }
+      try output.close()
+      complete = true
+    }
+
+    func relocate(_ from: String, _ to: String) throws {
+      guard pending[to] == nil else { throw POSIXError(.EEXIST) }
+      guard !pending.keys.contains(where: { $0 == from || $0.hasPrefix(from + "/") }),
+        !to.hasPrefix(from + "/")
+      else { throw POSIXError(.EBUSY) }
+      let (src, old, entries) = try resolve(from)
+      let node = try volume.lookup(old, in: src)
+      let record = node.record
+      if record.folder {
+        guard directories[from] == record.handle else { throw POSIXError(.EPERM) }
+        try checkContents(node, path: from)
+      } else {
+        guard let (saved, hash) = receipts[from], saved == record, try digest(node) == hash
+        else { throw POSIXError(.EPERM) }
+      }
+      guard entries.contains(where: { $0.handle == record.handle && $0.name == old }),
+        try resolve(from).2.contains(where: { $0.handle == record.handle && $0.name == old })
+      else { throw POSIXError(.ESTALE) }
+      let (dest, new) = try newName(to)
+      guard src === dest || old == new else { throw POSIXError(.ENOTSUP) }
+      guard
+        trial_relocate(
+          record.storage, src.record.handle, record.handle, record.name,
+          dest.record.handle, new, record.folder ? 1 : 0) == 0
+      else { throw POSIXError(.EIO) }
+      volume.invalidate(src)
+      if src !== dest { volume.invalidate(dest) }
+      let fresh = try resolve(to).0
+      let moved = try volume.lookup(new, in: fresh)
+      guard moved.record.handle == record.handle else { throw POSIXError(.ESTALE) }
+      if record.folder {
+        for (key, id) in directories where key == from || key.hasPrefix(from + "/") {
+          directories.removeValue(forKey: key)
+          directories[to + key.dropFirst(from.count)] = id
+        }
+        for (key, value) in receipts where key.hasPrefix(from + "/") {
+          receipts.removeValue(forKey: key)
+          receipts[to + key.dropFirst(from.count)] = value
+        }
+      } else if let (_, hash) = receipts.removeValue(forKey: from) {
+        guard try digest(moved) == hash else { throw POSIXError(.EIO) }
+        receipts[to] = (moved.record, hash)
+      }
+    }
+
+    private func checkContents(_ dir: GalaxyItem, path: String) throws {
+      let (_, _, items) = try resolve(path + "/check")
+      for record in items {
+        let key = path + "/" + record.name
+        let child = try volume.lookup(record.name, in: dir)
+        if record.folder {
+          guard directories[key] == record.handle else { throw POSIXError(.EPERM) }
+          try checkContents(child, path: key)
+        } else {
+          guard let (saved, hash) = receipts[key], saved == record, try digest(child) == hash
+          else { throw POSIXError(.EPERM) }
+        }
+      }
+    }
+
     func remove(_ path: String) throws {
       let (folder, file, entries) = try resolve(path)
       if pending.removeValue(forKey: path) != nil { return }
@@ -168,7 +267,9 @@
         entries.contains(record)
       else { throw POSIXError(.EPERM) }
       let item = try volume.lookup(file, in: folder)
-      guard item.record == record, try digest(item) == hash,
+      guard item.record == record else { throw POSIXError(.ESTALE) }
+      try backup(item, path: path, expected: hash)
+      guard
         try resolve(path).2.contains(record)
       else { throw POSIXError(.ESTALE) }
       guard
@@ -203,6 +304,15 @@
   func removeDirectory(_ raw: UnsafePointer<CChar>) -> Int32 {
     perform(raw) { trial, path in
       try trial.rmdir(path)
+      return 0
+    }
+  }
+
+  @_cdecl("trial_rename")
+  func renameUpload(_ src: UnsafePointer<CChar>, _ dest: UnsafePointer<CChar>) -> Int32 {
+    perform(src) { trial, path in
+      guard let target = String(validatingCString: dest) else { return -EINVAL }
+      try trial.relocate(path, target)
       return 0
     }
   }

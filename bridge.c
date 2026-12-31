@@ -149,3 +149,25 @@ int trial_rmdir(uint32_t storage, uint32_t parent, uint32_t id, const char *name
     return LIBMTP_Delete_Object(phone, id);
 }
 #endif
+
+#ifdef DQ_TRIAL
+int trial_relocate(uint32_t storage, uint32_t parent, uint32_t id, const char *name,
+                   uint32_t target, const char *dest, int directory) {
+    if (!phone || !id || !parent || !target || parent == UINT32_MAX ||
+        target == UINT32_MAX || !*dest || *dest == '.' || strpbrk(dest, "/\\")) return -1;
+    LIBMTP_file_t *f = LIBMTP_Get_Filemetadata(phone, id);
+    if (!f) return -1;
+    int match = f->item_id == id && f->parent_id == parent &&
+        f->storage_id == storage && (f->filetype == LIBMTP_FILETYPE_FOLDER) == directory &&
+        f->filename && !strcmp(f->filename, name);
+    LIBMTP_destroy_file_t(f);
+    if (!match) return -1;
+    if (parent != target)
+        return strcmp(name, dest) ? -1 : LIBMTP_Move_Object(phone, id, storage, target);
+    char *copy = strdup(dest);
+    if (!copy) return -1;
+    int rc = LIBMTP_Set_Object_Filename(phone, id, copy);
+    free(copy);
+    return rc;
+}
+#endif

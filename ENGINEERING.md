@@ -198,3 +198,23 @@ existing subdirectory cannot be used as a destination. New directories
 can be removed only after checking for pending writes and verifying the
 live MTP directory is empty. Do not edit the test tree concurrently on
 the phone. MTP checks and mutations are separate requests.
+
+## Trial recovery and relocation
+
+For file deletion, stream from the current MTP object into an exclusive
+0600 file in a new 0700 recovery directory on the Mac. Compare the incoming
+digest to the session receipt, synchronize, reread and verify the backup.
+Recheck the live parent and object metadata before MTP removal. A failed
+delete may leave a redundant backup. macOS Trash is not used.
+
+Rename and move use separate MTP operations. The adapter rejects destination
+collisions and combined move-and-rename requests. It verifies the current
+session's source tree and refreshes the destination parent after moves.
+A concurrent change by an Android app can race MTP operations. Avoid edits
+on the phone while testing. Changes to a directory are not transactional.
+
+S25 Ultra tests included Unicode rename, refused replacement, file move,
+nonempty folder rename and move, verified backup, restoration and cleanup.
+A test helper with an unavailable recovery destination returned EIO and
+left the disposable phone file readable. Tests exercised the mounted
+filesystem API rather than automating Finder keyboard shortcuts.

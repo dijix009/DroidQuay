@@ -6,6 +6,7 @@ struct TrialFixture {
     let volume = try GalaxyVolume.connect()
     defer { volume.closeUSB() }
     trial = try Trial(volume: volume)
+    trial!.recoveryRoot = Bundle.main.bundleURL.appendingPathComponent("Recovery")
     let dir = "/Internal/Download/DroidQuay-Test-123456789abc/"
     for path in [
       "/Internal/Download/other", dir + "../file", dir + "folder/a",
@@ -26,6 +27,14 @@ struct TrialFixture {
     precondition(writeStage(name, "abc", 3, 0) == 3)
     precondition(finishStage(name) == 0)
     precondition(createStage(name) == -EEXIST)
+    precondition(renameUpload(name, dir + "EXISTING") == -EEXIST)
+    precondition(renameUpload(name, "/Internal/other") == -EROFS)
+    precondition(renameUpload(dir + "existing", dir + "other") == -EPERM)
+    let recovery = trial!.recoveryRoot
+    trial!.recoveryRoot = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/TrialFolder/invalid")
+    precondition(removeUpload(name) < 0)
+    precondition(createStage(name) == -EEXIST)
+    trial!.recoveryRoot = recovery
     precondition(removeUpload(name) == 0)
     precondition(removeUpload(name) == -EPERM)
     print("Trial scope, collisions, upload verification and delete guards passed")
