@@ -1,3 +1,5 @@
+import argparse
+import unicodedata
 import ctypes as c
 import io
 import os
@@ -30,14 +32,19 @@ class Node:
 class Phone:
     def __init__(self):
         lib = self.lib = c.CDLL(str(Path(__file__).with_name("bridge.so").resolve()))
-        lib.connect_usb.restype = c.c_char_p
+        lib.open_mtp.restype = c.c_int
         lib.children.argtypes = [U, U, Emit]
         lib.chunk.argtypes = [U, L, U, c.c_void_p]
         lib.disconnect_usb.restype = None
-        if not lib.connect_usb():
-            lib.disconnect_usb()
-            raise SystemExit("Connect one unlocked phone, select USB File transfer, "
-                             "allow access and close other MTP apps. Then retry.")
+        status = lib.open_mtp()
+        if status:
+            raise ConnectionError({
+                1: "No MTP phone. Check the data cable and select File transfer.",
+                2: "Multiple MTP devices. Connect only one.",
+                3: "USB discovery failed. Check accessory access on the Mac.",
+                4: "Cannot open phone. Unlock it and quit competing transfer apps.",
+                5: "No shared storage. Unlock the phone and allow data access.",
+            }.get(status, "Unknown USB failure."))
         self.profile = VENDORS.get(lib.vendor_id(), GENERIC)
 
     def children(self, node):
@@ -48,6 +55,7 @@ class Phone:
             name = (raw or b"Storage").decode("utf8", "replace")
             if name in ("", ".", "..") or "/" in name or "\\" in name:
                 return
+            name = unicodedata.normalize("NFC", name)
             while name in result:
                 name += f" ({storage}-{ident})"
             result[name] = Node(storage, ident, bool(folder), size, modified)
@@ -138,7 +146,7 @@ class Storage(DAVProvider):
         for part in filter(None, path.split("/")):
             if not node.folder:
                 return None
-            node = self.listing(node).get(part)
+            node = self.listing(node).get(unicodedata.normalize("NFC", part))
             if node is None:
                 return None
         resource = (Folder if node.folder else File)(path, environ)
@@ -170,7 +178,28 @@ def application(phone, prefix):
 
 
 def main():
-    phone = Phone()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--probe", action="store_true", help="check storage without mounting")
+    parser.add_argument("--wait", action="store_true", help="retry USB discovery every 4 seconds")
+    args = parser.parse_args()
+    previous = None
+    while True:
+        try:
+            phone = Phone()
+            break
+        except ConnectionError as error:
+            if not args.wait:
+                raise SystemExit(str(error)) from None
+            if previous != str(error):
+                print(error, flush=True)
+                previous = str(error)
+            time.sleep(4)
+    if args.probe:
+        try:
+            print(phone.profile.name, "storage volumes:", len(phone.children(Node())))
+        finally:
+            phone.lib.disconnect_usb()
+        return
     prefix = "/" + secrets.token_hex(20) + "/" + phone.profile.name
     # One worker serializes all access to the libmtp session.
     server = Server(("127.0.0.1", 0), application(phone, prefix), numthreads=1)

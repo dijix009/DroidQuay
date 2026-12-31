@@ -4,18 +4,31 @@
 static LIBMTP_mtpdevice_t *phone;
 static int vendor;
 
-const char *connect_usb(void) {
+void disconnect_usb(void);
+
+enum connection { READY, ABSENT, MULTIPLE, DETECT_FAILED, OPEN_FAILED, LOCKED };
+
+int open_mtp(void) {
     LIBMTP_raw_device_t *devices = NULL;
     int count = 0;
     LIBMTP_Init();
-    if (LIBMTP_Detect_Raw_Devices(&devices, &count) == LIBMTP_ERROR_NONE && count == 1) {
-        vendor = devices[0].device_entry.vendor_id;
-        phone = LIBMTP_Open_Raw_Device_Uncached(devices);
+    LIBMTP_error_number_t rc = LIBMTP_Detect_Raw_Devices(&devices, &count);
+    if (rc != LIBMTP_ERROR_NONE || count != 1) {
+        free(devices);
+        if (rc == LIBMTP_ERROR_NO_DEVICE_ATTACHED) return ABSENT;
+        if (rc != LIBMTP_ERROR_NONE) return DETECT_FAILED;
+        return count ? MULTIPLE : ABSENT;
     }
+    vendor = devices[0].device_entry.vendor_id;
+    phone = LIBMTP_Open_Raw_Device_Uncached(devices);
     free(devices);
-    if (!phone) return NULL;
-    if (!phone->storage && LIBMTP_Get_Storage(phone, 0) < 0) return NULL;
-    return phone->storage ? "connected" : NULL;
+    if (!phone) return OPEN_FAILED;
+    if (!phone->storage) LIBMTP_Get_Storage(phone, 0);
+    if (!phone->storage) {
+        disconnect_usb();
+        return LOCKED;
+    }
+    return READY;
 }
 
 void disconnect_usb(void) {
@@ -50,6 +63,7 @@ int children(uint32_t storage, uint32_t parent, emit_fn emit) {
 }
 
 int chunk(uint32_t id, uint64_t offset, uint32_t size, unsigned char *out) {
+    LIBMTP_Clear_Errorstack(phone);
     unsigned char *data = NULL;
     unsigned int got = 0;
     int rc = LIBMTP_GetPartialObject(phone, id, offset, size, &data, &got);
