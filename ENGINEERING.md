@@ -165,3 +165,28 @@ matching macOS provisioning profile with FSKit Module enabled. See
 After provisioning, signing, installation and user approval, stop the
 WebDAV client and use `bash native/mount-test.sh` to request a read-only
 mount. This mount remains unverified. Keep platform security enabled.
+
+## Local drive trial scope
+
+The separate DQ_TRIAL build embeds one developer-configured folder name.
+The mount uses the single-threaded macFUSE FSKit loop. Only the exact
+directory advertises owner write permission. Every upload rechecks the
+live volume, parent handles and filename before sending a new MTP object.
+The phone cannot provide an atomic check-and-create against concurrent
+on-device changes. Use disposable files only.
+
+On macOS 27, CREATE and SETATTR may be followed by RELEASE before the
+actual OPEN and WRITE. Empty reservations survive that first release.
+Data is staged in a mode-0600 temporary file on the Mac. The first
+nonempty flush or release sends the file and verifies the MTP readback
+with SHA-256. Interrupted copies can leave partial files and abrupt process
+termination can leave temporary data. Extended attributes are not preserved.
+Do not use the trial for editing files in place or incremental saves.
+
+Successful verification creates an in-memory receipt. Unlink checks the
+folder identity, filename, handle, size, metadata and digest, then checks
+the object's immediate parent and type through libmtp before deletion.
+There is no recursive removal, move to Trash or replacement operation.
+Receipts expire when the helper exits. Tests in native/test.sh use a fake
+transport for rejected operations. A real S25 Ultra passed a 134,217,799
+byte mounted copy, checksum and unlink test with generated Unicode names.

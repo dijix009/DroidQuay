@@ -31,6 +31,29 @@ eject. To see newly added files, reconnect. Use `bash native/check-drive.sh`
 to verify a running build installed in ~/Applications, or pass its app path.
 Do not start a second DroidQuay bridge while mounted.
 
+## Local drive upload trial
+
+The standard build remains read-only. For development, create a dedicated
+folder directly under Download on the phone named DroidQuay-Test- followed
+by twelve lowercase hex digits. Store only its exact folder name, without
+a newline, in the untracked .venv/trial/name file. Run
+`DQ_TRIAL=1 bash native/build.sh` to build .venv/local/DroidQuayTrial.app.
+Quit the standard app first. Do not share the configured trial bundle.
+
+Choose **Open Test Folder** in the drive menu. Drag a new, nonempty regular
+file into that folder. Wait for **Upload verified on Galaxy** before
+ejecting. Copying out is available throughout shared storage. Keep originals
+on your Mac. Finder can finish before the phone transfer is verified.
+Avoid concurrent changes on the phone. Folder copies, overwrites, moves,
+renames, resource forks and preservation of Mac metadata are unsupported.
+
+**Deletion is permanent.** Select a verified test upload in Finder and
+use Option–Command–Delete. No Trash folder is created. Only uploads from
+this mount session with unchanged object metadata and content can be
+deleted. Previous uploads are protected after reconnect. The rest of
+the phone stays read-only even though the trial volume itself mounts
+read-write. Return to the standard app for read-only access everywhere.
+
 ## Legacy WebDAV launcher
 
 1. Install [Homebrew](https://brew.sh) and Apple's command line tools if

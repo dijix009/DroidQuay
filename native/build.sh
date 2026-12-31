@@ -3,6 +3,12 @@ set -eu
 cd "$(dirname "$0")/.."
 bash native/fuse-build.sh
 app=.venv/local/DroidQuay.app
+if [[ "${DQ_TRIAL:-}" == 1 ]]; then
+    app=.venv/local/DroidQuayTrial.app
+    mkdir -p "$app/Contents/Resources"
+    grep -Eq '^DroidQuay-Test-[a-f0-9]{12}$' .venv/trial/name
+    cp .venv/trial/name "$app/Contents/Resources/TrialFolder"
+fi
 mkdir -p "$app/Contents/MacOS"
 swiftc -swift-version 6 -parse-as-library native/Menu.swift -o "$app/Contents/MacOS/DroidQuay"
 cat > "$app/Contents/Info.plist" <<'PLIST'
@@ -16,6 +22,9 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
+if [[ "${DQ_TRIAL:-}" == 1 ]]; then
+    plutil -replace CFBundleIdentifier -string org.droidquay.local.trial "$app/Contents/Info.plist"
+fi
 bin="$app/Contents/MacOS/GalaxyDrive"
 libs="$app/Contents/Frameworks"
 mkdir -p "$libs"

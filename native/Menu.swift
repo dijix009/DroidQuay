@@ -24,6 +24,9 @@ func samsungSession() -> UInt64? {
 @MainActor
 final class Galaxy: ObservableObject {
     @Published var state = "Waiting for Galaxy"
+    @Published var transfer = ""
+    let trialFolder = Bundle.main.url(forResource: "TrialFolder", withExtension: nil)
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
     @Published var mounted = false
     @Published var capacity: Int64 = 0
     @Published var available: Int64 = 0
@@ -81,7 +84,8 @@ final class Galaxy: ObservableObject {
             let task = Process()
             task.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/GalaxyDrive")
             task.arguments = [root.path]
-            task.standardOutput = FileHandle.nullDevice
+            let pipe = Pipe()
+            task.standardOutput = pipe
             task.standardError = FileHandle.nullDevice
             task.terminationHandler = { [weak self] task in
                 Task { @MainActor in
@@ -102,6 +106,21 @@ final class Galaxy: ObservableObject {
             try task.run()
             session = current
             child = task
+            transfer = ""
+            Task {
+                do {
+                    for try await line in pipe.fileHandleForReading.bytes.lines {
+                        guard child === task else { break }
+                        switch line {
+                        case "DQ:send": transfer = "Sending and verifying…"
+                        case "DQ:verified": transfer = "Upload verified on Galaxy"
+                        case "DQ:failed": transfer = "Upload failed · keep your original"
+                        case "DQ:deleted": transfer = "Test upload deleted"
+                        default: break
+                        }
+                    }
+                } catch { }
+            }
         } catch { state = "Cannot start drive" }
     }
 
@@ -127,6 +146,13 @@ final class Galaxy: ObservableObject {
         }
         do { try command.run() }
         catch { ejecting = false; state = "Could not eject" }
+    }
+
+    func openTrial() {
+        guard let trialFolder, mounted, isMount(root.path),
+              let storage = try? FileManager.default.contentsOfDirectory(at: root,
+                includingPropertiesForKeys: nil, options: .skipsHiddenFiles).first else { return }
+        NSWorkspace.shared.open(storage.appendingPathComponent("Download").appendingPathComponent(trialFolder))
     }
 
     func open() {
@@ -172,7 +198,12 @@ struct Panel: View {
                 Button { device.open() } label: {
                     Label("Open Galaxy in Finder", systemImage: "folder").frame(maxWidth: .infinity)
                 }.buttonStyle(.borderedProminent).controlSize(.large)
-                Text("Read-only").font(.caption)
+                if device.trialFolder != nil {
+                    Button("Open Test Folder") { device.openTrial() }
+                    Text("Only the test folder accepts new files. Deletion is permanent and limited to verified uploads from this session.")
+                        .font(.caption).fixedSize(horizontal: false, vertical: true)
+                    if !device.transfer.isEmpty { Text(device.transfer).font(.callout) }
+                } else { Text("Read-only").font(.caption) }
             }
             Divider()
             Text("DroidQuay  ·  macFUSE · FSKit").font(.caption).foregroundStyle(.secondary)
