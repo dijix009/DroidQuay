@@ -107,3 +107,17 @@ uint64_t storage_capacity(void) {
 uint64_t storage_free(void) {
     return phone && phone->storage ? phone->storage->FreeSpaceInBytes : 0;
 }
+
+#ifdef DQ_TRIAL
+int delete_trial_file(uint32_t storage, uint32_t parent, uint32_t id,
+                      const char *name, uint64_t size) {
+    if (!phone || !id || !parent || parent == UINT32_MAX) return -1;
+    LIBMTP_file_t *f = LIBMTP_Get_Filemetadata(phone, id);
+    if (!f) return -1;
+    int match = f->item_id == id && f->parent_id == parent &&
+        f->storage_id == storage && f->filetype != LIBMTP_FILETYPE_FOLDER &&
+        f->filesize == size && f->filename && !strcmp(f->filename, name);
+    LIBMTP_destroy_file_t(f);
+    return match ? LIBMTP_Delete_Object(phone, id) : -1;
+}
+#endif

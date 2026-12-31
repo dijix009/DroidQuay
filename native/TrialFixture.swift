@@ -1,0 +1,25 @@
+import Foundation
+
+@main
+struct TrialFixture {
+    static func main() throws {
+        let volume = try GalaxyVolume.connect()
+        defer { volume.closeUSB() }
+        trial = try Trial(volume: volume)
+        let dir = "/Internal/Download/DroidQuay-Test-123456789abc/"
+        for path in ["/Internal/Download/other", dir + "../file", dir + "folder/a",
+                     dir + ".hidden", dir + "bad:name", dir + "existing", dir + "EXISTING"] {
+            precondition(createStage(path) < 0)
+            precondition(removeUpload(path) < 0)
+        }
+        let name = dir + "cafe\u{301}"
+        precondition(createStage(name) == 0)
+        precondition(finishStage(name) == 0) // FSKit closes CREATE before OPEN
+        precondition(writeStage(name, "abc", 3, 0) == 3)
+        precondition(finishStage(name) == 0)
+        precondition(createStage(name) == -EEXIST)
+        precondition(removeUpload(name) == 0)
+        precondition(removeUpload(name) == -EPERM)
+        print("Trial scope, collisions, upload verification and delete guards passed")
+    }
+}

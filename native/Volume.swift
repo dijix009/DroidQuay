@@ -1,7 +1,7 @@
 import FSKit
 import Foundation
 
-private struct Record {
+struct Record: Equatable {
   let name: String
   let storage: UInt32
   let handle: UInt32
@@ -17,7 +17,7 @@ private nonisolated(unsafe) var records = [Record]()
 private nonisolated(unsafe) weak var owner: GalaxyVolume?
 
 final class GalaxyItem: FSItem {
-  fileprivate let record: Record
+  let record: Record
   fileprivate let number: UInt64
   fileprivate let parent: UInt64
   fileprivate init(_ record: Record, _ number: UInt64, _ parent: UInt64) {
@@ -118,18 +118,7 @@ final class GalaxyVolume: FSVolume, FSVolume.Handler, FSVolume.ReadWriteHandler 
   private func snapshot(_ dir: GalaxyItem) throws -> [GalaxyItem] {
     guard dir.record.folder else { throw POSIXError(.ENOTDIR) }
     if let result = snapshots[dir.number] { return result }
-    defer { records.removeAll() }
-    let status = children(dir.record.storage, dir.record.handle) {
-      raw, storage, handle, folder, size, date in
-      guard let raw, let name = String(validatingCString: raw),
-        !["", ".", ".."].contains(name), !name.contains("/")
-      else { return }
-      records.append(
-        Record(
-          name: name, storage: storage, handle: handle,
-          folder: folder != 0, size: size, modified: date))
-    }
-    guard status == 0 else { throw POSIXError(.EIO) }
+    let records = try listing(dir.record)
     var names = Set<String>()
     var result = [GalaxyItem]()
     for record in records {
@@ -142,6 +131,51 @@ final class GalaxyVolume: FSVolume, FSVolume.Handler, FSVolume.ReadWriteHandler 
     snapshots[dir.number] = result
     return result
   }
+
+  private func listing(_ record: Record) throws -> [Record] {
+    defer { records.removeAll() }
+    let status = children(record.storage, record.handle) {
+      raw, storage, handle, folder, size, date in
+      guard let raw, let name = String(validatingCString: raw),
+        !["", ".", ".."].contains(name), !name.contains("/")
+      else { return }
+      records.append(
+        Record(
+          name: name, storage: storage, handle: handle,
+          folder: folder != 0, size: size, modified: date))
+    }
+    guard status == 0 else { throw POSIXError(.EIO) }
+    return records
+  }
+
+  #if DQ_TRIAL
+  // Re-resolve the physical hierarchy independently of Finder's cached nodes.
+  func validate(_ route: [GalaxyItem], folder: String) throws -> [Record] {
+    try usbLock.withLock {
+      guard route.count == 3 else { throw POSIXError(.EROFS) }
+      var parent = root.record
+      for (index, node) in route.enumerated() {
+        let expected = try checked(node).record
+        let live = try listing(parent)
+        let matches = index == 0 ? live : live.filter { $0.name == (index == 1 ? "Download" : folder) }
+        guard matches.count == 1, let actual = matches.first, actual.folder,
+              actual.name == expected.name, actual.storage == expected.storage,
+              actual.handle == expected.handle, actual.handle != 0,
+              index == 0 || actual.handle != UInt32.max else { throw POSIXError(.ESTALE) }
+        parent = actual
+      }
+      return try listing(parent)
+    }
+  }
+
+  func invalidate(_ folder: GalaxyItem) {
+    usbLock.withLock {
+      for item in snapshots.removeValue(forKey: folder.number) ?? [] {
+        items.removeValue(forKey: item.number)
+      }
+    }
+  }
+  #endif
 
   func lookup(_ name: String, in item: FSItem) throws -> GalaxyItem {
     try usbLock.withLock {
